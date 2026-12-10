@@ -354,22 +354,4 @@ public class LectorService extends AccessibilityService {
         }
         return false;
     }
-
-    private String textoDe(AccessibilityNodeInfo n) {
-        if (n == null) return null;
-        CharSequence t = n.getText();
-        if (t == null || t.toString().trim().isEmpty()) t = n.getContentDescription();
-        if (t == null || t.toString().trim().isEmpty()) return null;
-        return t.toString();
-    }
-
-    private boolean esGenerico(String s) {
-        String b = s.toLowerCase(Locale.ROOT).trim();
-        if (b.length() > 25) return false;
-        String[] palabras = {"video", "vídeo", "foto", "imagen", "image", "photo", "reproducir", "pausar", "play", "pause"};
-        for (String p : palabras) {
-            if (b.contains(p)) return true;
-        }
-        return false;
-    }
 }
