@@ -1,12 +1,16 @@
 package com.william.lector;
 
 import android.accessibilityservice.AccessibilityService;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.HardwareBuffer;
+import android.os.Build;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -15,12 +19,16 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.ImageView;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.util.List;
 import java.util.Locale;
 
 public class LectorService extends AccessibilityService {
-    private static final int AZUL = 0xDD1565C0;
-    private static final int VERDE = 0xDD2E7D32;
+    private static final int NORMAL = 0x55000000;
+    private static final int VERDE = 0xCC2E7D32;
     private WindowManager wm;
     private ImageView boton;
     private GradientDrawable fondo;
@@ -67,18 +75,19 @@ public class LectorService extends AccessibilityService {
         boton = new ImageView(this);
         boton.setImageResource(android.R.drawable.ic_lock_silent_mode_off);
         boton.setColorFilter(Color.WHITE);
-        boton.setPadding(dp(14), dp(14), dp(14), dp(14));
+        boton.setImageAlpha(170);
+        boton.setPadding(dp(11), dp(11), dp(11), dp(11));
         fondo = new GradientDrawable();
         fondo.setShape(GradientDrawable.OVAL);
-        fondo.setColor(AZUL);
+        fondo.setColor(NORMAL);
         boton.setBackground(fondo);
 
-        bp = new WindowManager.LayoutParams(dp(64), dp(64),
+        bp = new WindowManager.LayoutParams(dp(48), dp(48),
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT);
         bp.gravity = Gravity.TOP | Gravity.START;
-        bp.x = dp(8);
+        bp.x = dp(4);
         bp.y = dp(250);
 
         boton.setOnTouchListener(new View.OnTouchListener() {
@@ -171,22 +180,49 @@ public class LectorService extends AccessibilityService {
             }
             capa = null;
         }
-        if (fondo != null) fondo.setColor(AZUL);
+        if (fondo != null) fondo.setColor(NORMAL);
     }
 
     private void leerEn(int x, int y) {
-        String texto = null;
-        List<AccessibilityWindowInfo> ventanas = getWindows();
-        for (AccessibilityWindowInfo w : ventanas) {
+        AccessibilityNodeInfo raiz = null;
+        for (AccessibilityWindowInfo w : getWindows()) {
             if (w.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue;
             Rect r = new Rect();
             w.getBoundsInScreen(r);
-            if (!r.contains(x, y)) continue;
-            texto = textoEn(w.getRoot(), x, y);
-            if (texto != null) break;
+            if (r.contains(x, y)) {
+                raiz = w.getRoot();
+                break;
+            }
         }
-        if (texto == null) texto = textoEn(getRootInActiveWindow(), x, y);
-        hablar(texto != null ? texto : "No encontré texto ahí", false);
+        if (raiz == null) raiz = getRootInActiveWindow();
+        AccessibilityNodeInfo hoja = hojaEn(raiz, x, y);
+        if (esImagen(hoja)) {
+            leerFoto(x, y);
+            return;
+        }
+        String texto = textoEn(raiz, x, y);
+        if (texto != null) hablar(texto, false);
+        else leerFoto(x, y);
+    }
+
+    private AccessibilityNodeInfo hojaEn(AccessibilityNodeInfo n, int x, int y) {
+        if (n == null) return null;
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        if (!r.contains(x, y)) return null;
+        for (int i = n.getChildCount() - 1; i >= 0; i--) {
+            AccessibilityNodeInfo h = hojaEn(n.getChild(i), x, y);
+            if (h != null) return h;
+        }
+        return n;
+    }
+
+    private boolean esImagen(AccessibilityNodeInfo n) {
+        if (n == null) return true;
+        CharSequence c = n.getClassName();
+        if (c == null) return false;
+        String s = c.toString();
+        return s.contains("Image") || s.contains("Texture") || s.contains("Surface") || s.contains("Video");
     }
 
     private String textoEn(AccessibilityNodeInfo n, int x, int y) {
@@ -202,6 +238,57 @@ public class LectorService extends AccessibilityService {
         if (t == null || t.toString().trim().isEmpty()) t = n.getContentDescription();
         if (t != null && !t.toString().trim().isEmpty()) return t.toString();
         return null;
+    }
+
+    private void leerFoto(int x, int y) {
+        if (Build.VERSION.SDK_INT < 30) {
+            hablar("No encontré texto ahí", false);
+            return;
+        }
+        takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+            @Override
+            public void onSuccess(ScreenshotResult res) {
+                HardwareBuffer hb = res.getHardwareBuffer();
+                Bitmap hw = Bitmap.wrapHardwareBuffer(hb, res.getColorSpace());
+                if (hw == null) {
+                    hb.close();
+                    hablar("No encontré texto ahí", false);
+                    return;
+                }
+                Bitmap bmp = hw.copy(Bitmap.Config.ARGB_8888, false);
+                hw.recycle();
+                hb.close();
+                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                        .process(InputImage.fromBitmap(bmp, 0))
+                        .addOnSuccessListener(t -> hablar(elegirTexto(t, x, y), false))
+                        .addOnFailureListener(e -> hablar("No pude leer la imagen", false));
+            }
+
+            @Override
+            public void onFailure(int code) {
+                hablar("No pude ver la pantalla", false);
+            }
+        });
+    }
+
+    private String elegirTexto(Text t, int x, int y) {
+        Text.TextBlock mejor = null;
+        long mejorDist = Long.MAX_VALUE;
+        for (Text.TextBlock b : t.getTextBlocks()) {
+            Rect r = b.getBoundingBox();
+            if (r == null) continue;
+            if (r.contains(x, y)) return b.getText().replace("\n", " ");
+            long dx = Math.max(0, Math.max(r.left - x, x - r.right));
+            long dy = Math.max(0, Math.max(r.top - y, y - r.bottom));
+            long d = dx * dx + dy * dy;
+            if (d < mejorDist) {
+                mejorDist = d;
+                mejor = b;
+            }
+        }
+        long lim = dp(80);
+        if (mejor != null && mejorDist <= lim * lim) return mejor.getText().replace("\n", " ");
+        return "No encontré texto ahí";
     }
 
     private void leerPantalla() {
