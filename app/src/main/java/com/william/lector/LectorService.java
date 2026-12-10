@@ -306,7 +306,7 @@ public class LectorService extends AccessibilityService {
     }
 
     private void hablar(String s, boolean agregar) {
-        if (!listo || s == null) return;
+        if (!listo || s == null) return; s = limpiar(s);
         int max = Math.min(3500, TextToSpeech.getMaxSpeechInputLength());
         int modo = agregar ? TextToSpeech.QUEUE_ADD : TextToSpeech.QUEUE_FLUSH;
         for (int i = 0; i < s.length(); i += max) {
@@ -353,5 +353,18 @@ public class LectorService extends AccessibilityService {
             if (b.contains(p)) return true;
         }
         return false;
+    }
+
+    private String limpiar(String s) {
+        s = s.replaceAll("(\\p{L})\\1{2,}", "$1");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b\\p{Lu}{2,}\\b").matcher(s);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String w = m.group();
+            String r = w.matches(".*[AEIOUÁÉÍÓÚ].*") ? w.toLowerCase(new Locale("es")) : w;
+            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(r));
+        }
+        m.appendTail(sb);
+        return sb.toString();
     }
 }
