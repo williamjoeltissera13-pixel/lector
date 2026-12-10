@@ -5,6 +5,7 @@
     </queries>
     <application android:label="Lector" android:icon="@android:drawable/ic_lock_silent_mode_off">
         <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="ocr" />
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="ocr" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
