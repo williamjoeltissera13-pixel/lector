@@ -120,7 +120,7 @@ public class LectorService extends AccessibilityService {
 
     private void mostrarCapa() {
         capa = new View(this);
-        capa.setBackgroundColor(0x221565C0);
+        capa.setBackgroundColor(0x00000000); ((GradientDrawable) boton.getBackground()).setColor(0xDD2E7D32);
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -148,7 +148,7 @@ public class LectorService extends AccessibilityService {
                 wm.removeView(capa);
             } catch (Exception ignored) {
             }
-            capa = null;
+            capa = null; ((GradientDrawable) boton.getBackground()).setColor(0xDD1565C0);
         }
     }
 
