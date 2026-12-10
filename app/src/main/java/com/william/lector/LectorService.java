@@ -200,8 +200,8 @@ public class LectorService extends AccessibilityService {
             leerFoto(x, y);
             return;
         }
-        String texto = textoEn(raiz, x, y);
-        if (texto != null) hablar(texto, false);
+        String texto = textoDe(hoja);
+        if (texto != null && !esGenerico(texto)) hablar(texto, false);
         else leerFoto(x, y);
     }
 
@@ -335,5 +335,23 @@ public class LectorService extends AccessibilityService {
         }
         if (tts != null) tts.shutdown();
         super.onDestroy();
+    }
+
+    private String textoDe(AccessibilityNodeInfo n) {
+        if (n == null) return null;
+        CharSequence t = n.getText();
+        if (t == null || t.toString().trim().isEmpty()) t = n.getContentDescription();
+        if (t == null || t.toString().trim().isEmpty()) return null;
+        return t.toString();
+    }
+
+    private boolean esGenerico(String s) {
+        String b = s.toLowerCase(Locale.ROOT).trim();
+        if (b.length() > 25) return false;
+        String[] palabras = {"video", "vídeo", "foto", "imagen", "image", "photo", "reproducir", "pausar", "play", "pause"};
+        for (String p : palabras) {
+            if (b.contains(p)) return true;
+        }
+        return false;
     }
 }
