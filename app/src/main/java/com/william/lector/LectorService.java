@@ -6,6 +6,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -18,8 +19,11 @@ import java.util.List;
 import java.util.Locale;
 
 public class LectorService extends AccessibilityService {
+    private static final int AZUL = 0xDD1565C0;
+    private static final int VERDE = 0xDD2E7D32;
     private WindowManager wm;
     private ImageView boton;
+    private GradientDrawable fondo;
     private View capa;
     private WindowManager.LayoutParams bp;
     private TextToSpeech tts;
@@ -30,12 +34,29 @@ public class LectorService extends AccessibilityService {
         tts = new TextToSpeech(this, s -> {
             if (s == TextToSpeech.SUCCESS) {
                 if (tts.setLanguage(new Locale("es", "AR")) < 0) tts.setLanguage(new Locale("es"));
+                elegirVoz();
                 listo = true;
                 hablar("Lector activado", false);
             }
-        });
+        }, "com.google.android.tts");
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         crearBoton();
+    }
+
+    private void elegirVoz() {
+        try {
+            Voice mejor = null;
+            for (Voice v : tts.getVoices()) {
+                if (!"spa".equals(v.getLocale().getISO3Language())) continue;
+                if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                if (mejor == null || v.getQuality() > mejor.getQuality()
+                        || (v.getQuality() == mejor.getQuality() && "AR".equals(v.getLocale().getCountry()))) {
+                    mejor = v;
+                }
+            }
+            if (mejor != null) tts.setVoice(mejor);
+        } catch (Exception ignored) {
+        }
     }
 
     private int dp(int v) {
@@ -47,9 +68,9 @@ public class LectorService extends AccessibilityService {
         boton.setImageResource(android.R.drawable.ic_lock_silent_mode_off);
         boton.setColorFilter(Color.WHITE);
         boton.setPadding(dp(14), dp(14), dp(14), dp(14));
-        GradientDrawable fondo = new GradientDrawable();
+        fondo = new GradientDrawable();
         fondo.setShape(GradientDrawable.OVAL);
-        fondo.setColor(0xDD1565C0);
+        fondo.setColor(AZUL);
         boton.setBackground(fondo);
 
         bp = new WindowManager.LayoutParams(dp(64), dp(64),
@@ -115,12 +136,12 @@ public class LectorService extends AccessibilityService {
             return;
         }
         mostrarCapa();
-        hablar("Tocá lo que querés escuchar", false);
     }
 
     private void mostrarCapa() {
         capa = new View(this);
-        capa.setBackgroundColor(0x00000000); ((GradientDrawable) boton.getBackground()).setColor(0xDD2E7D32);
+        capa.setBackgroundColor(0x00000000);
+        fondo.setColor(VERDE);
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -148,8 +169,9 @@ public class LectorService extends AccessibilityService {
                 wm.removeView(capa);
             } catch (Exception ignored) {
             }
-            capa = null; ((GradientDrawable) boton.getBackground()).setColor(0xDD1565C0);
+            capa = null;
         }
+        if (fondo != null) fondo.setColor(AZUL);
     }
 
     private void leerEn(int x, int y) {
