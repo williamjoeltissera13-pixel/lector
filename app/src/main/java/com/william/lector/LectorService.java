@@ -50,6 +50,7 @@ public class LectorService extends AccessibilityService {
     private TextRecognizer reconocedor;
     private SharedPreferences memoria;
     private boolean guardado = false;
+    private SharedPreferences.OnSharedPreferenceChangeListener cambios;
     private final Handler reloj = new Handler(Looper.getMainLooper());
     private final Runnable esconder = () -> esconderBoton();
     private View panel;
@@ -60,7 +61,7 @@ public class LectorService extends AccessibilityService {
         tts = new TextToSpeech(this, s -> {
             if (s == TextToSpeech.SUCCESS) {
                 if (tts.setLanguage(new Locale("es", "AR")) < 0) tts.setLanguage(new Locale("es"));
-                elegirVoz();
+                aplicarVoz();
                 listo = true;
                 hablar("Lector activado", false);
             }
@@ -71,6 +72,41 @@ public class LectorService extends AccessibilityService {
         reconocedor = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         reconocedor.process(InputImage.fromBitmap(Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888), 0));
         crearBoton();
+        // Aplica al momento lo que cambies en la app
+        cambios = (p, clave) -> {
+            if ("voz".equals(clave) || "velocidad".equals(clave)) {
+                if (listo) aplicarVoz();
+            } else if ("tamano".equals(clave) && !guardado) {
+                sacarBoton();
+            }
+        };
+        memoria.registerOnSharedPreferenceChangeListener(cambios);
+    }
+
+    private void aplicarVoz() {
+        tts.setSpeechRate(memoria.getFloat("velocidad", 1f));
+        String elegida = memoria.getString("voz", "");
+        try {
+            for (Voice v : tts.getVoices()) {
+                if (v.getName().equals(elegida)) {
+                    tts.setVoice(v);
+                    return;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        elegirVoz();
+    }
+
+    private int lado() {
+        return dp(memoria.getInt("tamano", 40));
+    }
+
+    // Deja el boton entero dentro de la pantalla, lejos de las esquinas
+    private void acomodar(int ancho, int alto) {
+        int altoPantalla = getResources().getDisplayMetrics().heightPixels;
+        bp.x = Math.max(dp(6), Math.min(bp.x, anchoPantalla() - ancho - dp(6)));
+        bp.y = Math.max(dp(36), Math.min(bp.y, altoPantalla - alto - dp(36)));
     }
 
     private void elegirVoz() {
@@ -102,11 +138,10 @@ public class LectorService extends AccessibilityService {
         fondo = new GradientDrawable();
         boton.setBackground(fondo);
 
-        bp = new WindowManager.LayoutParams(dp(40), dp(40),
+        bp = new WindowManager.LayoutParams(lado(), lado(),
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         bp.gravity = Gravity.TOP | Gravity.START;
         bp.x = memoria.getInt("x", 0);
@@ -184,18 +219,14 @@ public class LectorService extends AccessibilityService {
     private void despertar() {
         reloj.removeCallbacks(esconder);
         boton.setAlpha(1f);
-        bp.x = Math.max(0, Math.min(bp.x, anchoPantalla() - dp(40)));
-        bp.y = Math.max(0, bp.y);
+        acomodar(lado(), lado());
         wm.updateViewLayout(boton, bp);
     }
 
-    // Queda casi transparente. Si esta en un borde, se mete hasta la mitad
+    // Solo se pone transparente: no se mueve de donde lo dejaste
     private void esconderBoton() {
         if (guardado || capa != null) return;
-        if (bp.x <= dp(12)) bp.x = -dp(20);
-        else if (bp.x >= anchoPantalla() - dp(52)) bp.x = anchoPantalla() - dp(20);
         boton.setAlpha(0.35f);
-        wm.updateViewLayout(boton, bp);
     }
 
     // Queda como una rayita en el borde
@@ -212,6 +243,7 @@ public class LectorService extends AccessibilityService {
         bp.width = dp(10);
         bp.height = dp(48);
         bp.x = bp.x < anchoPantalla() / 2 ? 0 : anchoPantalla() - dp(10);
+        bp.y = Math.max(dp(36), bp.y);
         wm.updateViewLayout(boton, bp);
     }
 
@@ -220,11 +252,12 @@ public class LectorService extends AccessibilityService {
         memoria.edit().putBoolean("guardado", false).apply();
         boton.setImageResource(android.R.drawable.ic_lock_silent_mode_off);
         boton.setColorFilter(Color.WHITE);
-        boton.setPadding(dp(9), dp(9), dp(9), dp(9));
+        int borde = lado() * 9 / 40;
+        boton.setPadding(borde, borde, borde, borde);
         fondo.setShape(GradientDrawable.OVAL);
         fondo.setColor(NORMAL);
-        bp.width = dp(40);
-        bp.height = dp(40);
+        bp.width = lado();
+        bp.height = lado();
         despertar();
         programarEscondite();
     }
@@ -636,6 +669,7 @@ public class LectorService extends AccessibilityService {
         cerrarMenu();
         reloj.removeCallbacksAndMessages(null);
         if (reconocedor != null) reconocedor.close();
+        if (cambios != null) memoria.unregisterOnSharedPreferenceChangeListener(cambios);
         if (boton != null) {
             try {
                 wm.removeView(boton);
