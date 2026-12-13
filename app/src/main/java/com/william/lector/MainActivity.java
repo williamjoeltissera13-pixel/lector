@@ -17,7 +17,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     private TextToSpeech tts;
-    private static final String AYUDA = "Para usar el lector, tocá el botón azul que dice Activar. Después buscá Lector William y activalo. Cuando esté activo, vas a ver un botón redondo con un parlante. Tocalo una vez y después tocá lo que querés escuchar. Si lo dejás apretado, te lee toda la pantalla. Si lo tocás mientras habla, se calla. Y lo podés arrastrar para moverlo. El botón naranja con el signo de pregunta es el ayudante para programar. Tocalo y después tocá la línea del error. Si lo dejás apretado, busca el error en toda la pantalla.";
+    private static final String AYUDA = "Para usar el lector, tocá el botón azul que dice Activar. Después buscá Lector William y activalo. Cuando esté activo, vas a ver un botón redondo con un parlante. Tocalo una vez y después tocá lo que querés escuchar. Si lo tocás mientras habla, se calla. Lo podés arrastrar adonde quieras. Si lo dejás apretado, se abre un menú para leer toda la pantalla, buscar errores o guardar el botón. Cuando está guardado queda una rayita en el borde. Tocala para sacarlo.";
 
     @Override
     protected void onCreate(Bundle b) {

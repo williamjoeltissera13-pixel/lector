@@ -6,6 +6,10 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import com.google.mlkit.vision.text.TextRecognizer;
 import java.util.List;
 import java.util.function.Consumer;
 import android.graphics.Bitmap;
@@ -42,8 +46,12 @@ public class LectorService extends AccessibilityService {
     private WindowManager.LayoutParams bp;
     private TextToSpeech tts;
     private boolean listo = false;
-    private TextView botonAyuda;
-    private WindowManager.LayoutParams ap;
+    private View menu;
+    private TextRecognizer reconocedor;
+    private SharedPreferences memoria;
+    private boolean guardado = false;
+    private final Handler reloj = new Handler(Looper.getMainLooper());
+    private final Runnable esconder = () -> esconderBoton();
     private View panel;
     private boolean modoError = false;
 
@@ -58,8 +66,11 @@ public class LectorService extends AccessibilityService {
             }
         }, "com.google.android.tts");
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        memoria = getSharedPreferences("boton", MODE_PRIVATE);
+        // El lector de imagenes queda listo desde el principio, para que no demore
+        reconocedor = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        reconocedor.process(InputImage.fromBitmap(Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888), 0));
         crearBoton();
-        crearBotonAyuda();
     }
 
     private void elegirVoz() {
@@ -82,24 +93,24 @@ public class LectorService extends AccessibilityService {
         return (int) (v * getResources().getDisplayMetrics().density);
     }
 
+    private int anchoPantalla() {
+        return getResources().getDisplayMetrics().widthPixels;
+    }
+
     private void crearBoton() {
         boton = new ImageView(this);
-        boton.setImageResource(android.R.drawable.ic_lock_silent_mode_off);
-        boton.setColorFilter(Color.WHITE);
-        boton.setImageAlpha(170);
-        boton.setPadding(dp(11), dp(11), dp(11), dp(11));
         fondo = new GradientDrawable();
-        fondo.setShape(GradientDrawable.OVAL);
-        fondo.setColor(NORMAL);
         boton.setBackground(fondo);
 
-        bp = new WindowManager.LayoutParams(dp(48), dp(48),
+        bp = new WindowManager.LayoutParams(dp(40), dp(40),
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         bp.gravity = Gravity.TOP | Gravity.START;
-        bp.x = dp(4);
-        bp.y = dp(250);
+        bp.x = memoria.getInt("x", 0);
+        bp.y = memoria.getInt("y", dp(250));
 
         boton.setOnTouchListener(new View.OnTouchListener() {
             float ix, iy;
@@ -108,7 +119,7 @@ public class LectorService extends AccessibilityService {
             final Runnable largo = () -> {
                 if (!movio) {
                     largoHecho = true;
-                    leerPantalla();
+                    abrirMenu();
                 }
             };
 
@@ -116,15 +127,17 @@ public class LectorService extends AccessibilityService {
             public boolean onTouch(View v, MotionEvent e) {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        if (!guardado) despertar();
                         ix = e.getRawX();
                         iy = e.getRawY();
                         sx = bp.x;
                         sy = bp.y;
                         movio = false;
                         largoHecho = false;
-                        v.postDelayed(largo, 600);
+                        if (!guardado) v.postDelayed(largo, 500);
                         return true;
                     case MotionEvent.ACTION_MOVE:
+                        if (guardado) return true;
                         float dx = e.getRawX() - ix;
                         float dy = e.getRawY() - iy;
                         if (Math.abs(dx) > dp(10) || Math.abs(dy) > dp(10)) movio = true;
@@ -137,13 +150,131 @@ public class LectorService extends AccessibilityService {
                         return true;
                     case MotionEvent.ACTION_UP:
                         v.removeCallbacks(largo);
-                        if (!movio && !largoHecho) tocarBoton();
+                        if (guardado) {
+                            sacarBoton();
+                            return true;
+                        }
+                        if (movio) {
+                            despertar();
+                            memoria.edit().putInt("x", bp.x).putInt("y", bp.y).apply();
+                        } else if (!largoHecho) {
+                            tocarBoton();
+                        }
+                        programarEscondite();
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        v.removeCallbacks(largo);
+                        programarEscondite();
                         return true;
                 }
                 return false;
             }
         });
         wm.addView(boton, bp);
+        if (memoria.getBoolean("guardado", false)) guardarBoton();
+        else sacarBoton();
+    }
+
+    private void programarEscondite() {
+        reloj.removeCallbacks(esconder);
+        reloj.postDelayed(esconder, 2500);
+    }
+
+    // Vuelve a verse entero
+    private void despertar() {
+        reloj.removeCallbacks(esconder);
+        boton.setAlpha(1f);
+        bp.x = Math.max(0, Math.min(bp.x, anchoPantalla() - dp(40)));
+        bp.y = Math.max(0, bp.y);
+        wm.updateViewLayout(boton, bp);
+    }
+
+    // Queda casi transparente. Si esta en un borde, se mete hasta la mitad
+    private void esconderBoton() {
+        if (guardado || capa != null) return;
+        if (bp.x <= dp(12)) bp.x = -dp(20);
+        else if (bp.x >= anchoPantalla() - dp(52)) bp.x = anchoPantalla() - dp(20);
+        boton.setAlpha(0.35f);
+        wm.updateViewLayout(boton, bp);
+    }
+
+    // Queda como una rayita en el borde
+    private void guardarBoton() {
+        reloj.removeCallbacks(esconder);
+        guardado = true;
+        memoria.edit().putBoolean("guardado", true).apply();
+        boton.setImageDrawable(null);
+        boton.setPadding(0, 0, 0, 0);
+        fondo.setShape(GradientDrawable.RECTANGLE);
+        fondo.setCornerRadius(dp(4));
+        fondo.setColor(0x88888888);
+        boton.setAlpha(0.6f);
+        bp.width = dp(10);
+        bp.height = dp(48);
+        bp.x = bp.x < anchoPantalla() / 2 ? 0 : anchoPantalla() - dp(10);
+        wm.updateViewLayout(boton, bp);
+    }
+
+    private void sacarBoton() {
+        guardado = false;
+        memoria.edit().putBoolean("guardado", false).apply();
+        boton.setImageResource(android.R.drawable.ic_lock_silent_mode_off);
+        boton.setColorFilter(Color.WHITE);
+        boton.setPadding(dp(9), dp(9), dp(9), dp(9));
+        fondo.setShape(GradientDrawable.OVAL);
+        fondo.setColor(NORMAL);
+        bp.width = dp(40);
+        bp.height = dp(40);
+        despertar();
+        programarEscondite();
+    }
+
+    private void abrirMenu() {
+        if (tts != null) tts.stop();
+        quitarPanel();
+        quitarCapa();
+        cerrarMenu();
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackgroundColor(0xF2000000);
+        l.setPadding(dp(12), dp(12), dp(12), dp(12));
+        opcion(l, "Leer toda la pantalla", () -> leerPantalla());
+        opcion(l, "Qué falla en una línea", () -> tocarAyuda());
+        opcion(l, "Buscar error en la pantalla", () -> buscarErrores());
+        opcion(l, "Guardar botón", () -> guardarBoton());
+        opcion(l, "Cerrar", () -> programarEscondite());
+
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(
+                dp(280), WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.CENTER;
+        menu = l;
+        wm.addView(menu, p);
+    }
+
+    private void opcion(LinearLayout l, String texto, Runnable accion) {
+        Button b = new Button(this);
+        b.setText(texto);
+        b.setTextSize(18);
+        b.setOnClickListener(v -> {
+            cerrarMenu();
+            // Espera a que el menu desaparezca antes de mirar la pantalla
+            reloj.postDelayed(accion, 200);
+            programarEscondite();
+        });
+        l.addView(b);
+    }
+
+    private void cerrarMenu() {
+        if (menu != null) {
+            try {
+                wm.removeView(menu);
+            } catch (Exception ignored) {
+            }
+            menu = null;
+        }
     }
 
     private void tocarBoton() {
@@ -193,7 +324,10 @@ public class LectorService extends AccessibilityService {
             }
             capa = null;
         }
-        if (fondo != null) fondo.setColor(NORMAL);
+        if (fondo != null && !guardado) {
+            fondo.setColor(NORMAL);
+            programarEscondite();
+        }
     }
 
     private void leerEn(int x, int y) {
@@ -261,30 +395,7 @@ public class LectorService extends AccessibilityService {
             hablar("No encontré texto ahí", false);
             return;
         }
-        takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
-            @Override
-            public void onSuccess(ScreenshotResult res) {
-                HardwareBuffer hb = res.getHardwareBuffer();
-                Bitmap hw = Bitmap.wrapHardwareBuffer(hb, res.getColorSpace());
-                if (hw == null) {
-                    hb.close();
-                    hablar("No encontré texto ahí", false);
-                    return;
-                }
-                Bitmap bmp = hw.copy(Bitmap.Config.ARGB_8888, false);
-                hw.recycle();
-                hb.close();
-                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                        .process(InputImage.fromBitmap(bmp, 0))
-                        .addOnSuccessListener(t -> hablar(elegirTexto(t, x, y), false))
-                        .addOnFailureListener(e -> hablar("No pude leer la imagen", false));
-            }
-
-            @Override
-            public void onFailure(int code) {
-                hablar("No pude ver la pantalla", false);
-            }
-        });
+        capturar(t -> hablar(t == null ? "No pude leer la imagen" : elegirTexto(t, x, y), false));
     }
 
     private String elegirTexto(Text t, int x, int y) {
@@ -308,73 +419,6 @@ public class LectorService extends AccessibilityService {
     }
 
     // ---------- Ayudante de programacion ----------
-
-    private void crearBotonAyuda() {
-        botonAyuda = new TextView(this);
-        botonAyuda.setText("?");
-        botonAyuda.setTextSize(26);
-        botonAyuda.setTextColor(Color.WHITE);
-        botonAyuda.setGravity(Gravity.CENTER);
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(0xCCE65100);
-        botonAyuda.setBackground(g);
-
-        ap = new WindowManager.LayoutParams(dp(48), dp(48),
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                PixelFormat.TRANSLUCENT);
-        ap.gravity = Gravity.TOP | Gravity.START;
-        ap.x = dp(4);
-        ap.y = dp(310);
-
-        botonAyuda.setOnTouchListener(new View.OnTouchListener() {
-            float ix, iy;
-            int sx, sy;
-            boolean movio, largoHecho;
-            final Runnable largo = () -> {
-                if (!movio) {
-                    largoHecho = true;
-                    buscarErrores();
-                }
-            };
-
-            @Override
-            public boolean onTouch(View v, MotionEvent e) {
-                switch (e.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN:
-                        ix = e.getRawX();
-                        iy = e.getRawY();
-                        sx = ap.x;
-                        sy = ap.y;
-                        movio = false;
-                        largoHecho = false;
-                        v.postDelayed(largo, 600);
-                        return true;
-                    case MotionEvent.ACTION_MOVE:
-                        float dx = e.getRawX() - ix;
-                        float dy = e.getRawY() - iy;
-                        if (Math.abs(dx) > dp(10) || Math.abs(dy) > dp(10)) movio = true;
-                        if (movio) {
-                            v.removeCallbacks(largo);
-                            ap.x = sx + (int) dx;
-                            ap.y = sy + (int) dy;
-                            wm.updateViewLayout(botonAyuda, ap);
-                        }
-                        return true;
-                    case MotionEvent.ACTION_UP:
-                        v.removeCallbacks(largo);
-                        if (!movio && !largoHecho) tocarAyuda();
-                        return true;
-                    case MotionEvent.ACTION_CANCEL:
-                        v.removeCallbacks(largo);
-                        return true;
-                }
-                return false;
-            }
-        });
-        wm.addView(botonAyuda, ap);
-    }
 
     private void tocarAyuda() {
         if (tts != null) tts.stop();
@@ -404,8 +448,7 @@ public class LectorService extends AccessibilityService {
                 Bitmap bmp = hw.copy(Bitmap.Config.ARGB_8888, false);
                 hw.recycle();
                 hb.close();
-                TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                        .process(InputImage.fromBitmap(bmp, 0))
+                reconocedor.process(InputImage.fromBitmap(bmp, 0))
                         .addOnSuccessListener(t -> listoTexto.accept(t))
                         .addOnFailureListener(e -> listoTexto.accept(null));
             }
@@ -568,9 +611,12 @@ public class LectorService extends AccessibilityService {
         s = limpiar(s);
         int max = Math.min(3500, TextToSpeech.getMaxSpeechInputLength());
         int modo = agregar ? TextToSpeech.QUEUE_ADD : TextToSpeech.QUEUE_FLUSH;
-        for (int i = 0; i < s.length(); i += max) {
-            tts.speak(s.substring(i, Math.min(s.length(), i + max)), modo, null, "l" + i);
-            modo = TextToSpeech.QUEUE_ADD;
+        int n = 0;
+        for (String frase : s.split("(?<=[.!?;:\\n])\\s+")) {
+            for (int i = 0; i < frase.length(); i += max) {
+                tts.speak(frase.substring(i, Math.min(frase.length(), i + max)), modo, null, "l" + (n++));
+                modo = TextToSpeech.QUEUE_ADD;
+            }
         }
     }
 
@@ -587,12 +633,9 @@ public class LectorService extends AccessibilityService {
     public void onDestroy() {
         quitarCapa();
         quitarPanel();
-        if (botonAyuda != null) {
-            try {
-                wm.removeView(botonAyuda);
-            } catch (Exception ignored) {
-            }
-        }
+        cerrarMenu();
+        reloj.removeCallbacksAndMessages(null);
+        if (reconocedor != null) reconocedor.close();
         if (boton != null) {
             try {
                 wm.removeView(boton);
