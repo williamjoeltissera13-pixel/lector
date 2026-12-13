@@ -9,12 +9,15 @@ import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.EditText;
+import android.widget.ScrollView;
+import java.util.Arrays;
 import android.widget.TextView;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
     private TextToSpeech tts;
-    private static final String AYUDA = "Para usar el lector, tocá el botón azul que dice Activar. Después buscá Lector William y activalo. Cuando esté activo, vas a ver un botón redondo con un parlante. Tocalo una vez y después tocá la palabra que querés escuchar. Si lo dejás apretado, te lee toda la pantalla. Si lo tocás mientras habla, se calla. Y lo podés arrastrar para moverlo.";
+    private static final String AYUDA = "Para usar el lector, tocá el botón azul que dice Activar. Después buscá Lector William y activalo. Cuando esté activo, vas a ver un botón redondo con un parlante. Tocalo una vez y después tocá lo que querés escuchar. Si lo dejás apretado, te lee toda la pantalla. Si lo tocás mientras habla, se calla. Y lo podés arrastrar para moverlo. El botón naranja con el signo de pregunta es el ayudante para programar. Tocalo y después tocá la línea del error. Si lo dejás apretado, busca el error en toda la pantalla.";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -40,7 +43,44 @@ public class MainActivity extends Activity {
         ayuda.setOnClickListener(v -> hablar());
         l.addView(ayuda);
 
-        setContentView(l);
+        EditText caja = new EditText(this);
+        caja.setHint("Pegá acá la línea que falla");
+        caja.setTextSize(18);
+        caja.setTextColor(Color.WHITE);
+        caja.setHintTextColor(Color.GRAY);
+        caja.setMinLines(3);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cp.topMargin = 60;
+        l.addView(caja, cp);
+
+        TextView respuesta = new TextView(this);
+        respuesta.setTextSize(20);
+        respuesta.setTextColor(Color.WHITE);
+
+        Button falla = boton("¿QUÉ FALLA?", 0xFFE65100);
+        falla.setOnClickListener(v -> {
+            String s = caja.getText().toString().trim();
+            String r = s.isEmpty() ? "Primero pegá o escribí la línea que falla."
+                    : Ayudante.analizar(Arrays.asList(s.split("\n")));
+            respuesta.setText(r);
+            if (tts != null) tts.speak(r, TextToSpeech.QUEUE_FLUSH, null, "error");
+        });
+        l.addView(falla);
+        l.addView(respuesta);
+
+        Button claude = boton("PREGUNTARLE A CLAUDE", 0xFF4E342E);
+        claude.setOnClickListener(v -> {
+            String s = caja.getText().toString().trim();
+            if (!s.isEmpty()) Ayudante.preguntar(this, s);
+        });
+        l.addView(claude);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Color.BLACK);
+        sv.setFillViewport(true);
+        sv.addView(l);
+        setContentView(sv);
 
         tts = new TextToSpeech(this, s -> {
             if (s == TextToSpeech.SUCCESS) {
