@@ -161,7 +161,7 @@ public class LectorService extends AccessibilityService {
                 int y = (int) e.getRawY();
                 quitarCapa();
                 capa = null;
-                v.postDelayed(() -> leerEn(x, y), 150);
+                boton.postDelayed(() -> leerEn(x, y), 150);
             }
             return true;
         });
