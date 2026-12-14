@@ -160,8 +160,7 @@ public class LectorService extends AccessibilityService {
                 int x = (int) e.getRawX();
                 int y = (int) e.getRawY();
                 quitarCapa();
-                capa = null;
-                boton.postDelayed(() -> leerEn(x, y), 150);
+                leerEn(x, y);
             }
             return true;
         });
@@ -201,7 +200,6 @@ public class LectorService extends AccessibilityService {
             return;
         }
         String texto = textoDe(hoja);
-        if (texto == null) texto = textoFila(hoja);
         if (texto != null && !esGenerico(texto)) hablar(texto, false);
         else leerFoto(x, y);
     }
@@ -234,22 +232,6 @@ public class LectorService extends AccessibilityService {
         return t.toString();
     }
 
-    // Si lo tocado no tiene texto, sube a la "fila" (por ejemplo un comentario) y junta su texto.
-    private String textoFila(AccessibilityNodeInfo n) {
-        String ultimo = null;
-        AccessibilityNodeInfo p = n;
-        for (int i = 0; i < 4 && p != null; i++) {
-            p = p.getParent();
-            if (p == null) break;
-            StringBuilder sb = new StringBuilder();
-            juntar(p, sb);
-            if (sb.length() > 600) break;
-            if (sb.length() > 0) ultimo = sb.toString();
-            if (ultimo != null && sb.length() > 0) break;
-        }
-        return ultimo;
-    }
-
     private boolean esGenerico(String s) {
         String b = s.toLowerCase(Locale.ROOT).trim();
         if (b.length() > 25) return false;
@@ -262,7 +244,7 @@ public class LectorService extends AccessibilityService {
 
     private void leerFoto(int x, int y) {
         if (Build.VERSION.SDK_INT < 30) {
-            hablar("Este celular no permite leer fotos", false);
+            hablar("No encontré texto ahí", false);
             return;
         }
         takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
@@ -272,7 +254,7 @@ public class LectorService extends AccessibilityService {
                 Bitmap hw = Bitmap.wrapHardwareBuffer(hb, res.getColorSpace());
                 if (hw == null) {
                     hb.close();
-                    hablar("No pude sacar la captura", false);
+                    hablar("No encontré texto ahí", false);
                     return;
                 }
                 Bitmap bmp = hw.copy(Bitmap.Config.ARGB_8888, false);
@@ -286,13 +268,12 @@ public class LectorService extends AccessibilityService {
 
             @Override
             public void onFailure(int code) {
-                hablar("No pude sacar la captura", false);
+                hablar("No pude ver la pantalla", false);
             }
         });
     }
 
     private String elegirTexto(Text t, int x, int y) {
-        if (t.getTextBlocks().isEmpty()) return "No veo letras en la pantalla";
         Text.TextBlock mejor = null;
         long mejorDist = Long.MAX_VALUE;
         for (Text.TextBlock b : t.getTextBlocks()) {
@@ -307,9 +288,9 @@ public class LectorService extends AccessibilityService {
                 mejor = b;
             }
         }
-        long lim = dp(150);
+        long lim = dp(80);
         if (mejor != null && mejorDist <= lim * lim) return mejor.getText().replace("\n", " ");
-        return t.getText().replace("\n", " ");
+        return "No encontré texto ahí";
     }
 
     private void leerPantalla() {
