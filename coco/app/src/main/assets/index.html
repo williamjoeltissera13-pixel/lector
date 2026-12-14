@@ -57,16 +57,30 @@ nav .meter[aria-current=true]{background:none;color:#fff}
 .meter em{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#18181a;color:#eee9e4}
 .meter[aria-current=true] em{background:#fff;color:#0b0b0c}
 .meter svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+main{position:relative;display:block;padding:0;height:100%;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+.top{position:absolute;left:0;right:0;top:0;pointer-events:none}
+.top button{pointer-events:auto}
+header{background:#000;padding:8px 14px}
+nav{background:#000;border:0;border-radius:0 0 22px 22px;padding:2px 8px 8px}
+.rooms{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;gap:8px;padding:10px 14px;text-align:center}
+.rooms button{background:#000;font-size:18px;height:44px}
+.rooms strong{justify-self:center;background:#000;border-radius:99px;padding:7px 22px;font-size:17px}
+.dock{position:absolute;left:0;right:0;bottom:0;height:auto;background:#000;border-radius:22px 22px 0 0;padding:12px 12px calc(12px + env(safe-area-inset-bottom,0px))}
+.dock button{height:66px;max-width:none}
 [hidden]{display:none!important}
 body{margin:0}
 </style>
 </head>
 <body>
 <main>
-<header><h1>Coco</h1><span class="chip" id="lvl"></span><span class="chip" id="coins"></span><button id="bStyle" aria-label="Estilo y ajustes">Ajustes</button></header>
-<div class="stage"><canvas id="c" width="800" height="1000" aria-label="Coco"></canvas></div>
+<canvas id="c" width="800" height="1600" aria-label="Coco"></canvas>
+<div class="top">
+<header><h1>Coco</h1><span class="chip" id="lvl"></span><span class="chip" id="coins"></span><button id="bStyle">Tienda</button></header>
+<nav id="nav" aria-label="Estado"></nav>
+<div class="rooms"><button id="bPrev" aria-label="Cuarto anterior">◀</button><strong id="room" aria-live="polite"></strong><button id="bNext" aria-label="Cuarto siguiente">▶</button></div>
+</div>
 <div class="dock" id="dock"></div>
-<nav id="nav" aria-label="Cuartos"></nav>
 </main>
 <div id="sheet" hidden></div>
 <div id="ghost" hidden></div>
@@ -115,7 +129,8 @@ function dock(){const d=$('dock');d.innerHTML='';
 function light(){S.sleep=!S.sleep;say(S.sleep?'Chau…':'¡Buen día!');beep(S.sleep?300:600,.35);dock();save()}
 function go(i){if(game||i===room)return;room=i;fade=1;parts=[];if(S.sleep&&i!==3)S.sleep=false;night=S.sleep?1:0;P.x=400;P.y=FLOOR;P.vx=P.vy=0;say(['¿Comida?','¿Baño?','¡Juguemos!','Sueño…'][i]);dock();hud()}
 METERS.forEach(([k,icon,n],i)=>$('nav').append(btn(`<i id="m_${k}"><em><svg viewBox="0 0 24 24">${icon}</svg></em></i>${n}`,()=>go(i),'meter')));
-function hud(){$('lvl').textContent='Nv '+level();$('coins').textContent=S.coins+' monedas';
+$('bPrev').onclick=()=>go((room+3)%4);$('bNext').onclick=()=>go((room+1)%4);
+function hud(){$('room').textContent=ROOMS[room][1];document.querySelector('.rooms').style.visibility=game?'hidden':'visible';$('bPrev').disabled=$('bNext').disabled=!!game;$('lvl').textContent='Nv '+level();$('coins').textContent=S.coins+' monedas';
  for(const[k]of METERS)$('m_'+k).style.background=`conic-gradient(${S[k]<30?'#e0554f':'#8fd18a'} ${S[k]}%,#303034 0)`;
  [...$('nav').children].forEach((t,i)=>{t.setAttribute('aria-current',i===room);t.disabled=!!game})}
 function sheet(){const h=$('sheet');h.hidden=false;h.innerHTML='';
@@ -128,7 +143,10 @@ $('bStyle').onclick=()=>{if(!game)sheet()};
 function start(){if(S.energy<12)return say('Sueño…');game={t:25,score:0,items:[],next:0};say('¡Dale!');dock();hud()}
 function end(){const n=Math.max(0,game.score);S.best=Math.max(S.best,n);game=null;S.fun=clamp(S.fun+15+n*2);S.energy=clamp(S.energy-10);P.x=400;dock();say(n+' ⭐');gain(5+n,n);save()}
 
-function pos(e){const r=cv.getBoundingClientRect(),s=Math.max(r.width/800,r.height/1000);return{x:(e.clientX-r.left-(r.width-800*s)/2)/s,y:(e.clientY-r.top-(r.height-1000*s))/s}}
+let off=600;
+function resize(){const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;cv.width=800;cv.height=Math.round(800*h/w);off=cv.height-Math.max(90,$('dock').offsetHeight)*800/w-880}
+addEventListener('resize',resize);
+function pos(e){const r=cv.getBoundingClientRect(),k=800/r.width;return{x:(e.clientX-r.left)*k,y:(e.clientY-r.top)*k-off}}
 cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const p=pos(e);Object.assign(ptr,{down:true,x:p.x,y:p.y,path:0,mode:'',t:performance.now()});$('sheet').hidden=true;
  if(game)return;
  if(room===2&&Math.hypot(p.x-B.x,p.y-B.y)<90)ptr.mode='ball';
@@ -150,9 +168,9 @@ const circle=(x,y,r,c)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,Math.max(0,r),0,7
 function oval(x,y,rx,ry,c,line=5,rot=0){g.beginPath();g.ellipse(x,y,rx,ry,rot,0,7);g.fillStyle=c;g.fill();if(line){g.lineWidth=line;g.strokeStyle=INK;g.stroke()}}
 function box(x,y,w,h,c,r=24){g.fillStyle=c;g.beginPath();g.roundRect?g.roundRect(x,y,w,h,r):g.rect(x,y,w,h);g.fill()}
 function emo(e,x,y,s){g.font=s+'px serif';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#000';g.fillText(e,x,y);g.textBaseline='alphabetic'}
-const grad=(a,b)=>{const gr=g.createLinearGradient(0,0,0,1000);gr.addColorStop(0,a);gr.addColorStop(1,b);g.fillStyle=gr;g.fillRect(0,0,800,1000)};
+const grad=(a,b)=>{const gr=g.createLinearGradient(0,0,0,1000);gr.addColorStop(0,a);gr.addColorStop(1,b);g.fillStyle=gr;g.fillRect(0,-3000,800,7000)};
 function scene(t){
- const floor=(wall,ground)=>{grad(wall[0],wall[1]);box(0,775,800,225,ground,0);box(0,775,800,5,'#00000055',0)};
+ const floor=(wall,ground)=>{grad(wall[0],wall[1]);box(0,775,800,3000,ground,0);box(0,775,800,5,'#00000055',0)};
  if(room===0){floor(['#e8dccb','#d9c9b3'],'#8a6248');box(70,200,250,260,'#17181b',10);box(84,214,222,232,'#3f5566',6);box(470,260,260,14,'#6b4a33',4);box(500,200,44,60,'#8a8a8f',8);box(580,215,70,45,'#a8876a',8);box(680,190,30,70,'#5b6b50',6)}
  else if(room===1){floor(['#cfe3e6','#b5d2d8'],'#6f98a1');g.strokeStyle='#ffffff14';g.lineWidth=3;for(let i=0;i<=800;i+=100){g.beginPath();g.moveTo(i,0);g.lineTo(i,775);g.moveTo(0,i);g.lineTo(800,i);g.stroke()}box(540,190,180,240,'#11181a',90);box(556,206,148,208,'#4d6a72',74)}
  else if(room===2){floor(['#e9d9d4','#dcc6c0'],'#8a6248');g.strokeStyle='#00000022';g.lineWidth=3;for(let y=830;y<1000;y+=55){g.beginPath();g.moveTo(0,y);g.lineTo(800,y);g.stroke()}
@@ -180,7 +198,7 @@ function pet(t){const body=S.clean<35?'#8a8468':COLORS[S.color][1];
 function poly(x,y){g.beginPath();g.moveTo(x-10,y+5);g.lineTo(x,y+25);g.lineTo(x+10,y+2);g.fillStyle='#f1ece2';g.fill();g.lineWidth=3;g.stroke()}
 function cover(){
  if(room===1){box(140,735,520,160,'#cfd3d4',50);box(120,715,560,40,'#e8eaea',20);for(let i=0;i<9;i++)circle(180+i*56,715-(i%3)*12,26+(i%2)*10,'#ffffffcc')}
- if(room===3&&night>0){g.globalAlpha=night*.45;box(0,0,800,1000,'#000',0);g.globalAlpha=night;box(180,750,440,150,'#4a2f38',40);box(180,750,440,32,'#8b7f78',16);g.globalAlpha=1}}
+ if(room===3&&night>0){g.globalAlpha=night*.45;box(0,-3000,800,7000,'#000',0);g.globalAlpha=night;box(180,750,440,150,'#4a2f38',40);box(180,750,440,32,'#8b7f78',16);g.globalAlpha=1}}
 function physics(dt){
  if(!game&&ptr.mode!=='lift'){P.vy+=2600*dt;P.y+=P.vy*dt;if(P.y>FLOOR){if(P.vy>500){squish=Math.min(1,P.vy/1400);beep(260)}P.vy=P.vy>700?-P.vy*.35:0;P.y=FLOOR}
   let want=400;if(room===2&&!S.sleep&&ptr.mode!=='pet')want=clamp(B.x,170,630);const old=P.x;if(ptr.mode!=='pet')P.x+=(want-P.x)*Math.min(1,dt*(room===2?1.6:4));P.vx=(P.x-old)/dt}
@@ -193,18 +211,19 @@ let last=performance.now(),acc=0,shown='';
 function frame(now){const dt=clamp((now-last)/1000,.001,.033),t=now/1000;last=now;tick(dt);acc+=dt;if(acc>.6){acc=0;hud();save()}
  happy-=dt;chew-=dt;squish=Math.max(0,squish-dt*3);night+=((S.sleep?1:0)-night)*Math.min(1,dt*3);
  physics(dt);
- if(game){grad('#3a3350','#4d4468');box(0,830,800,170,'#4a3428',0);P.y=FLOOR;
-  game.t-=dt;game.next-=dt;if(game.next<=0){game.next=.55;game.items.push({x:80+Math.random()*640,y:-40,bad:Math.random()<.25,v:300+(25-game.t)*10})}
+ g.setTransform(1,0,0,1,0,0);g.translate(0,off);
+ if(game){grad('#3a3350','#4d4468');box(0,830,800,3000,'#4a3428',0);P.y=FLOOR;
+  game.t-=dt;game.next-=dt;if(game.next<=0){game.next=.55;game.items.push({x:80+Math.random()*640,y:-off-40,bad:Math.random()<.25,v:300+(25-game.t)*10})}
   for(const it of game.items){it.y+=it.v*dt;emo(it.bad?'🌧️':'⭐',it.x,it.y,70);if(!it.hit&&Math.abs(it.x-P.x)<130&&it.y>470&&it.y<700){it.hit=1;game.score=Math.max(0,game.score+(it.bad?-3:1));squish=.6;beep(it.bad?180:900)}}
-  game.items=game.items.filter(i=>!i.hit&&i.y<900);pet(t);g.fillStyle='#fff';g.font='800 46px Inter,sans-serif';g.textAlign='left';g.fillText('⭐ '+game.score,40,940);g.textAlign='right';g.fillText(Math.ceil(game.t)+' s',760,940);if(game.t<=0)end()}
+  game.items=game.items.filter(i=>!i.hit&&i.y<900);pet(t);g.fillStyle='#fff';g.font='800 46px Inter,sans-serif';g.textAlign='left';g.fillText('⭐ '+game.score,40,420-off);g.textAlign='right';g.fillText(Math.ceil(game.t)+' s',760,420-off);if(game.t<=0)end()}
  else{scene(t);pet(t);cover();if(room===2){g.save();g.translate(B.x,B.y);g.rotate(B.a);emo('⚽',0,0,100);g.restore()}}
  for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.e==='✨')p.vy+=300*dt;g.globalAlpha=clamp(p.life*2,0,1);emo(p.e,p.x,p.y,p.s)}g.globalAlpha=1;parts=parts.filter(p=>p.life>0);
  if(talk>0&&!game){g.font='800 40px Inter,sans-serif';const w=g.measureText(word).width+52,x=clamp(P.x+70,20,780-w),y=Math.max(200,P.y-330);box(x,y,w,78,'#fff',36);g.beginPath();g.moveTo(x+34,y+70);g.lineTo(x+22,y+108);g.lineTo(x+70,y+74);g.fillStyle='#fff';g.fill();g.fillStyle='#111';g.textAlign='center';g.textBaseline='middle';g.fillText(word,x+w/2,y+41);g.textBaseline='alphabetic'}
- if(fade>0){fade-=dt*4;g.globalAlpha=clamp(fade,0,1);box(0,0,800,1000,'#fffdfb',0);g.globalAlpha=1}
+ if(fade>0){fade-=dt*4;g.globalAlpha=clamp(fade,0,1);box(0,-3000,800,7000,'#fffdfb',0);g.globalAlpha=1}
  talk-=dt;quiet-=dt;
  if(quiet<=0&&greeted&&!game&&!S.sleep){const need=S.food<30?'¡Hambre!':S.energy<30?'Sueño…':S.clean<30?'¡Sucio!':S.fun<30?'¡Juguemos!':'';if(need)say(need);quiet=18}
  requestAnimationFrame(frame)}
-if(S.sleep)room=3;dock();hud();requestAnimationFrame(frame);
+if(S.sleep)room=3;dock();hud();resize();requestAnimationFrame(frame);
 </script>
 </body>
 </html>
