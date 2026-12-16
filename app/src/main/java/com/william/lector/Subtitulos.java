@@ -97,6 +97,7 @@ class Subtitulos {
         activo = !activo;
         vuelta++;
         h.removeCallbacksAndMessages(null);
+        soltarFoco();
         recientes.clear();
         boton.setBackgroundColor(activo ? 0xCC2E7D32 : 0x55000000);
         if (activo) {
@@ -163,7 +164,7 @@ class Subtitulos {
         }
         vacias = hay ? 0 : vacias + 1;
         if (vacias >= 2) recientes.clear();
-        if (nuevo.length() > 0) voz.accept(nuevo.toString().trim());
+        if (nuevo.length() > 0) decir(nuevo.toString().trim());
     }
 
     private String parteNueva(String s, String n) {
@@ -205,6 +206,7 @@ class Subtitulos {
         activo = false;
         vuelta++;
         h.removeCallbacksAndMessages(null);
+        soltarFoco();
         if (boton != null) {
             wm.removeView(boton);
             boton = null;
@@ -215,5 +217,33 @@ class Subtitulos {
         prefs.unregisterOnSharedPreferenceChangeListener(cambio);
         quitar();
         ocr.close();
+    }
+
+    private android.media.AudioFocusRequest foco;
+    private final Runnable soltar = this::soltarFoco;
+    private long finVoz = 0;
+
+    private void decir(String s) {
+        if (Build.VERSION.SDK_INT >= 26 && foco == null) {
+            foco = new android.media.AudioFocusRequest.Builder(
+                    android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).build();
+            audio().requestAudioFocus(foco);
+        }
+        h.removeCallbacks(soltar);
+        finVoz = Math.max(finVoz, android.os.SystemClock.uptimeMillis()) + 500 + s.length() * 75L;
+        h.postAtTime(soltar, finVoz);
+        voz.accept(s);
+    }
+
+    private android.media.AudioManager audio() {
+        return (android.media.AudioManager) servicio.getSystemService(Context.AUDIO_SERVICE);
+    }
+
+    private void soltarFoco() {
+        finVoz = 0;
+        if (Build.VERSION.SDK_INT >= 26 && foco != null) {
+            audio().abandonAudioFocusRequest(foco);
+            foco = null;
+        }
     }
 }
