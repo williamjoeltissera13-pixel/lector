@@ -35,6 +35,7 @@ public class LectorService extends AccessibilityService {
     private WindowManager.LayoutParams bp;
     private TextToSpeech tts;
     private boolean listo = false;
+    private Subtitulos subs;
 
     @Override
     protected void onServiceConnected() {
@@ -132,6 +133,7 @@ public class LectorService extends AccessibilityService {
             }
         });
         wm.addView(boton, bp);
+        subs = new Subtitulos(this, wm, s -> hablar(s, true));
     }
 
     private void tocarBoton() {
@@ -342,6 +344,7 @@ public class LectorService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        if (subs != null) subs.cerrar();
         quitarCapa();
         if (boton != null) {
             try {

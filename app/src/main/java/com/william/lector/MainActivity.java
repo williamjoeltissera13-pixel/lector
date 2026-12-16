@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
         ayuda.setOnClickListener(v -> hablar());
         l.addView(ayuda);
 
+        Subtitulos.agregarInterruptor(this, l);
         setContentView(l);
 
         tts = new TextToSpeech(this, s -> {
