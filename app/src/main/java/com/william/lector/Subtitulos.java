@@ -101,7 +101,7 @@ class Subtitulos {
         recientes.clear();
         boton.setBackgroundColor(activo ? 0xCC2E7D32 : 0x55000000);
         if (activo) {
-            voz.accept("Subtítulos activados. Poné el video en pantalla completa y acostado.");
+            voz.accept("Subtítulos activados.");
             int v = vuelta;
             h.postDelayed(() -> mirar(v), 4000);
         }
@@ -119,7 +119,7 @@ class Subtitulos {
             public void onSuccess(AccessibilityService.ScreenshotResult res) {
                 HardwareBuffer hb = res.getHardwareBuffer();
                 Bitmap hw = Bitmap.wrapHardwareBuffer(hb, res.getColorSpace());
-                if (hw == null || !activo || v != vuelta || hw.getWidth() < hw.getHeight()) {
+                if (hw == null || !activo || v != vuelta) {
                     if (hw != null) hw.recycle();
                     hb.close();
                     seguir(v);
@@ -148,7 +148,9 @@ class Subtitulos {
         for (Text.TextBlock b : t.getTextBlocks()) {
             for (Text.Line linea : b.getLines()) {
                 Rect r = linea.getBoundingBox();
-                if (r == null || r.centerY() < alto * 0.6) continue;
+                if (r == null) continue;
+                boolean parado = alto > ancho;
+                if (r.centerY() < alto * (parado ? 0.2 : 0.6) || (parado && r.centerY() > alto * 0.8)) continue;
                 if (r.centerX() < ancho * 0.2 || r.centerX() > ancho * 0.8) continue;
                 String s = linea.getText().trim();
                 String n = normal(s);
